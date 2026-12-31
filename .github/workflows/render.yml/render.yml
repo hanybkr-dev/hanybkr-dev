@@ -1,0 +1,43 @@
+name: render-video
+on:
+  workflow_dispatch:
+    inputs:
+      spec_url:
+        required: true
+      audio_url:
+        required: true
+      upload_url:
+        required: true
+      out_name:
+        required: false
+        default: video
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-core
+          mkdir -p work
+          ffmpeg -version | head -1
+          fc-list :lang=ar | head -3
+      - name: inputs
+        run: |
+          cd work
+          curl -fsSL "${{ inputs.spec_url }}" -o spec.json
+          curl -fsSL "${{ inputs.audio_url }}" -o voice.wav
+          echo 'aW1wb3J0IGpzb24sIG9zCnNwZWMgPSBqc29uLmxvYWQob3Blbignc3BlYy5qc29uJywgZW5jb2Rpbmc9J3V0Zi04JykpCmxpbmVzID0gc3BlYy5nZXQoJ2xpbmVzJykgb3IgW10Kb3V0ID0gWydbU2NyaXB0IEluZm9dJywgJ1NjcmlwdFR5cGU6IHY0LjAwKycsICdQbGF5UmVzWDogMTA4MCcsICdQbGF5UmVzWTogMTkyMCcsICdXcmFwU3R5bGU6IDAnLCAnJywKICAgICAgICdbVjQrIFN0eWxlc10nLAogICAgICAgJ0Zvcm1hdDogTmFtZSwgRm9udG5hbWUsIEZvbnRzaXplLCBQcmltYXJ5Q29sb3VyLCBTZWNvbmRhcnlDb2xvdXIsIE91dGxpbmVDb2xvdXIsIEJhY2tDb2xvdXIsIEJvbGQsIEl0YWxpYywgVW5kZXJsaW5lLCBTdHJpa2VPdXQsIFNjYWxlWCwgU2NhbGVZLCBTcGFjaW5nLCBBbmdsZSwgQm9yZGVyU3R5bGUsIE91dGxpbmUsIFNoYWRvdywgQWxpZ25tZW50LCBNYXJnaW5MLCBNYXJnaW5SLCBNYXJnaW5WLCBFbmNvZGluZycsCiAgICAgICAnU3R5bGU6IEFyLE5vdG8gTmFza2ggQXJhYmljLDc4LCZIMDBGRkZGRkYsJkgwMDAwMDBGRiwmSDAwMTAxMDEwLCZIODAwMDAwMDAsMCwwLDAsMCwxMDAsMTAwLDAsMCwxLDQsMCw1LDcwLDcwLDAsMScsCiAgICAgICAnU3R5bGU6IFRpdGxlLE5vdG8gTmFza2ggQXJhYmljLDEwNCwmSDAwMjVEMzY2LCZIMDAwMDAwRkYsJkgwMDEwMTAxMCwmSDgwMDAwMDAwLDEsMCwwLDAsMTAwLDEwMCwwLDAsMSw1LDAsNSw3MCw3MCwwLDEnLCAnJywKICAgICAgICdbRXZlbnRzXScsICdGb3JtYXQ6IExheWVyLCBTdGFydCwgRW5kLCBTdHlsZSwgTmFtZSwgTWFyZ2luTCwgTWFyZ2luUiwgTWFyZ2luViwgRWZmZWN0LCBUZXh0J10KZGVmIHRzKHQpOgogICAgaCA9IGludCh0IC8vIDM2MDApOyBtID0gaW50KCh0ICUgMzYwMCkgLy8gNjApOyBzID0gdCAlIDYwCiAgICByZXR1cm4gJyVkOiUwMmQ6JTA1LjJmJyAlIChoLCBtLCBzKQpmb3IgbG4gaW4gbGluZXM6CiAgICB0ZXh0ID0gc3RyKGxuLmdldCgndGV4dCcsICcnKSkucmVwbGFjZSgnXG4nLCAnICcpCiAgICBzdHlsZSA9ICdUaXRsZScgaWYgbG4uZ2V0KCd0aXRsZScpIGVsc2UgJ0FyJwogICAgb3V0LmFwcGVuZCgnRGlhbG9ndWU6IDAsJXMsJXMsJXMsLDAsMCwwLCwlcycgJSAodHMoZmxvYXQobG4uZ2V0KCdzdGFydCcsIDApKSksIHRzKGZsb2F0KGxuLmdldCgnZW5kJywgMykpKSwgc3R5bGUsIHRleHQpKQpvcGVuKCdzdWJzLmFzcycsICd3JywgZW5jb2Rpbmc9J3V0Zi04Jykud3JpdGUoJ1xuJy5qb2luKG91dCkpCnByaW50KCdhc3MgbGluZXMnLCBsZW4obGluZXMpKQo=' | base64 -d > make_ass.py
+          wc -c spec.json voice.wav make_ass.py
+      - name: render
+        run: |
+          cd work
+          python3 make_ass.py
+          ffmpeg -y -loglevel error -f lavfi -i "color=c=0x0b1220:s=1080x1920:r=30" -i voice.wav -filter_complex "[0:v]ass=subs.ass,format=yuv420p[v]" -map "[v]" -map 1:a -c:v libx264 -preset veryfast -crf 26 -c:a aac -b:a 96k -shortest "${{ inputs.out_name }}.mp4"
+          ffprobe -v error -show_entries format=duration,size -of default=nw=1 "${{ inputs.out_name }}.mp4"
+          ls -la
+      - name: upload
+        run: |
+          cd work
+          curl -fsS -X POST "${{ inputs.upload_url }}" -H "content-type: video/mp4" --data-binary "@${{ inputs.out_name }}.mp4"
